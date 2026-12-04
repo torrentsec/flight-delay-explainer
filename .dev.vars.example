@@ -3,3 +3,8 @@
 AEROAPI_KEY=
 OPENSKY_CLIENT_ID=
 OPENSKY_CLIENT_SECRET=
+# Sign-in. Hash the password with: node scripts/hash-password.mjs
+AUTH_USERNAME=
+AUTH_PASSWORD_HASH=
+# Any long random string, e.g. from: openssl rand -base64 32
+SESSION_SECRET=
