@@ -2,7 +2,7 @@
   "name": "flight-delay-explainer",
   "version": "0.1.0",
   "description": "Why is my flight late, will the new time hold, and am I owed UK261/EU261 compensation?",
-  "license": "AGPL-3.0-or-later",
+  "license": "UNLICENSED",
   "author": "torrentsec",
   "private": true,
   "type": "module",
