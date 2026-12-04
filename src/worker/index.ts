@@ -1,0 +1,97 @@
+import { explain } from '../core/explain';
+import { KE908_FIXTURE, KE908_NOW } from '../fixtures/ke908';
+import { AdsbLolProvider } from '../providers/adsblol';
+import { AeroApiProvider } from '../providers/aeroapi';
+import { AwcWeatherProvider } from '../providers/awc';
+import { fixtureProviders } from '../providers/fixture';
+import type { Providers, TrackProvider } from '../providers/interfaces';
+import { OpenSkyProvider } from '../providers/opensky';
+import { CachedFetcher } from './cache';
+import { recordUsage } from './quota';
+
+export interface Env {
+  CACHE?: KVNamespace;
+  AEROAPI_KEY?: string;
+  OPENSKY_CLIENT_ID?: string;
+  OPENSKY_CLIENT_SECRET?: string;
+  AEROAPI_DAILY_BUDGET?: string;
+  OPENSKY_DAILY_CREDITS?: string;
+  ADSBLOL_DAILY_BUDGET?: string;
+  AWC_DAILY_BUDGET?: string;
+}
+
+/** A /flights/* query over past days costs 30 OpenSky credits. */
+const OPENSKY_CREDITS_PER_CALL = 30;
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+
+function todayIn(tz = 'UTC') {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+}
+
+async function handleExplain(url: URL, env: Env): Promise<Response> {
+  const flight = (url.searchParams.get('flight') ?? '').toUpperCase().replace(/\s+/g, '');
+  const date = url.searchParams.get('date') || todayIn();
+  const newTime = url.searchParams.get('newTime') || undefined;
+  const demo = url.searchParams.get('demo') === '1';
+
+  if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(flight)) return json({ error: 'Enter a flight number like KE908 or BA117.' }, 400);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: 'The date must look like 2026-12-04.' }, 400);
+  if (newTime && !/^\d{2}:\d{2}$/.test(newTime)) return json({ error: 'The new time must look like 21:00.' }, 400);
+
+  if (demo) {
+    const report = await explain({ flight, date, newTime }, fixtureProviders(KE908_FIXTURE), { now: Date.parse(KE908_NOW) });
+    report.warnings.push('Demo mode: recorded data for KE908 on 4 December 2026, not live data.');
+    return json(report, report.found ? 200 : 404);
+  }
+
+  if (!env.AEROAPI_KEY) {
+    return json({ error: 'AEROAPI_KEY is not set. Run `npx wrangler secret put AEROAPI_KEY`, or add it to .dev.vars for local dev.' }, 503);
+  }
+
+  const fetcher = new CachedFetcher(env.CACHE);
+  const tracks: TrackProvider[] = [new AdsbLolProvider(fetcher)];
+  if (env.OPENSKY_CLIENT_ID && env.OPENSKY_CLIENT_SECRET) {
+    tracks.push(new OpenSkyProvider(env.OPENSKY_CLIENT_ID, env.OPENSKY_CLIENT_SECRET, fetcher));
+  }
+  const providers: Providers = {
+    flights: new AeroApiProvider(env.AEROAPI_KEY, fetcher),
+    tracks,
+    weather: new AwcWeatherProvider(fetcher),
+  };
+
+  const report = await explain({ flight, date, newTime }, providers);
+  if (!env.OPENSKY_CLIENT_ID) report.gaps.push('OpenSky is not configured, so past ADS-B tracks were not checked.');
+  report.sources = fetcher.calls;
+  if (fetcher.calls.some((c) => c.stale)) {
+    report.warnings.push('Some sources failed or hit a rate limit, so older cached data was used. Check the sources list for times.');
+  }
+  const budgets = [
+    { source: 'FlightAware AeroAPI', daily: Number(env.AEROAPI_DAILY_BUDGET ?? 60) },
+    { source: 'OpenSky Network', daily: Number(env.OPENSKY_DAILY_CREDITS ?? 4000) / OPENSKY_CREDITS_PER_CALL },
+    { source: 'adsb.lol', daily: Number(env.ADSBLOL_DAILY_BUDGET ?? 500) },
+    { source: 'aviationweather.gov', daily: Number(env.AWC_DAILY_BUDGET ?? 1000) },
+  ];
+  console.log(`[calls] ${flight} ${date}: ${JSON.stringify(fetcher.counts)}`);
+  report.warnings.push(...(await recordUsage(env.CACHE, fetcher.counts, budgets)));
+  return json(report, report.found ? 200 : 404);
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
+    try {
+      if (url.pathname === '/api/explain') return await handleExplain(url, env);
+      if (url.pathname === '/api/health') return json({ ok: true, aeroapi: !!env.AEROAPI_KEY, opensky: !!env.OPENSKY_CLIENT_ID, kv: !!env.CACHE });
+      return json({ error: 'Not found' }, 404);
+    } catch (err) {
+      console.error(err);
+      return json({ error: 'Something went wrong working this out. Try again in a minute.' }, 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;
