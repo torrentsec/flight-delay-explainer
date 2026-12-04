@@ -1,7 +1,7 @@
 import type { AirportInfo } from '../core/geo';
 import type { FlightLeg } from '../core/types';
 import { localDate } from '../core/time';
-import type { FlightDataProvider, Fetcher } from './interfaces';
+import type { FlightDataProvider, FlightRangeSource, Fetcher } from './interfaces';
 import { ttlForInstant } from './ttl';
 
 // AeroAPI v4. Base URL and the x-apikey header are confirmed from FlightAware's own sample apps.
@@ -9,7 +9,10 @@ import { ttlForInstant } from './ttl';
 // field degrades the answer rather than breaking it.
 const BASE = 'https://aeroapi.flightaware.com/aeroapi';
 const SOURCE = 'FlightAware AeroAPI';
-/** /flights/{ident} only reaches back about 10 days; older data needs /history (a costlier call). */
+/**
+ * /flights/{ident} only reaches back about 10 days. Older data would need /history, which costs
+ * more and may not be on the plan, so it isn't used: the flight store keeps older legs instead.
+ */
 const FLIGHTS_LOOKBACK_DAYS = 10;
 
 interface RawAirport {
@@ -84,13 +87,27 @@ export function mapAeroFlight(f: RawFlight): FlightLeg {
 const dayMs = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-export class AeroApiProvider implements FlightDataProvider {
+export interface AeroApiOptions {
+  now?: () => number;
+  /**
+   * Cache raw responses in KV. Turn this off when a `StoredFlightData` sits in front,
+   * which stores legs itself.
+   */
+  kvCache?: boolean;
+}
+
+export class AeroApiProvider implements FlightDataProvider, FlightRangeSource {
   readonly name = SOURCE;
+  private now: () => number;
+  private kvCache: boolean;
   constructor(
     private apiKey: string,
     private fetcher: Fetcher,
-    private now: () => number = Date.now,
-  ) {}
+    opts: AeroApiOptions = {},
+  ) {
+    this.now = opts.now ?? Date.now;
+    this.kvCache = opts.kvCache ?? true;
+  }
 
   private get<T>(path: string, params: Record<string, string>, what: string, ttlSeconds: number, emptyOn?: number[], empty?: T) {
     const qs = new URLSearchParams(params).toString();
@@ -100,29 +117,55 @@ export class AeroApiProvider implements FlightDataProvider {
       what,
       key: `aeroapi:${path}?${qs}`,
       ttlSeconds,
+      cache: this.kvCache,
       emptyOn,
       empty,
       request: () => fetch(url, { headers: { 'x-apikey': this.apiKey, accept: 'application/json' } }),
     });
   }
 
-  async flightsByIdent(ident: string, date: string): Promise<FlightLeg[]> {
-    // Search a window wide enough to cover any time zone, then keep the local date.
-    const day = Date.parse(`${date}T00:00:00Z`);
-    const start = iso(day - dayMs);
-    const end = iso(day + 2 * dayMs);
-    const ttl = ttlForInstant(`${date}T12:00:00Z`, this.now());
+  /** `/flights/{ident}` only reaches back about 10 days. Older days come from the store or not at all. */
+  earliest(now: number): number {
+    return now - FLIGHTS_LOOKBACK_DAYS * dayMs + 3600_000;
+  }
+
+  private async flights(ident: string, identType: string, start: number, end: number, what: string, maxPages: number, ttl?: number) {
     const res = await this.get<{ flights?: RawFlight[] }>(
       `/flights/${encodeURIComponent(ident)}`,
-      { start, end, ident_type: 'designator', max_pages: '1' },
-      `flights for ${ident}`,
-      ttl,
+      { start: iso(start), end: iso(end), ident_type: identType, max_pages: String(maxPages) },
+      what,
+      ttl ?? ttlForInstant(iso(end), this.now()),
       [404],
       { flights: [] },
     );
-    return (res.flights ?? [])
-      .map(mapAeroFlight)
-      .filter((f) => f.scheduledOut && localDate(f.scheduledOut, f.origin.timezone ?? 'UTC') === date);
+    return (res.flights ?? []).map(mapAeroFlight);
+  }
+
+  identRange(ident: string, start: number, end: number): Promise<FlightLeg[]> {
+    return this.flights(ident, 'designator', start, end, `flights for ${ident}`, 2);
+  }
+
+  registrationRange(registration: string, start: number, end: number): Promise<FlightLeg[]> {
+    return this.flights(registration, 'registration', start, end, `flights by ${registration}`, 2);
+  }
+
+  async departuresRange(airport: string, start: number, end: number): Promise<FlightLeg[]> {
+    const res = await this.get<{ departures?: RawFlight[] }>(
+      `/airports/${encodeURIComponent(airport)}/flights/departures`,
+      { start: iso(start), end: iso(end), type: 'Airline', max_pages: '2' },
+      `departures from ${airport}`,
+      ttlForInstant(iso(end), this.now()),
+      [404],
+      { departures: [] },
+    );
+    return (res.departures ?? []).map(mapAeroFlight);
+  }
+
+  async flightsByIdent(ident: string, date: string): Promise<FlightLeg[]> {
+    // Search a window wide enough to cover any time zone, then keep the local date.
+    const day = Date.parse(`${date}T00:00:00Z`);
+    const legs = await this.flights(ident, 'designator', day - dayMs, day + 2 * dayMs, `flights for ${ident}`, 1);
+    return legs.filter((f) => f.scheduledOut && localDate(f.scheduledOut, f.origin.timezone ?? 'UTC') === date);
   }
 
   async flightById(id: string): Promise<FlightLeg | undefined> {
@@ -140,70 +183,21 @@ export class AeroApiProvider implements FlightDataProvider {
   }
 
   async recentFlights(ident: string, days: number, before: string): Promise<FlightLeg[]> {
-    const end = Date.parse(before);
-    const start = end - days * dayMs;
-    const recentStart = Math.max(start, this.now() - FLIGHTS_LOOKBACK_DAYS * dayMs);
     // Round to the hour so repeated requests share a cache entry.
     const hour = 3_600_000;
-    const params = (s: number, e: number) => ({
-      start: iso(Math.floor(s / hour) * hour),
-      end: iso(Math.floor(e / hour) * hour),
-      ident_type: 'designator',
-      max_pages: '2',
-    });
-    const out: RawFlight[] = [];
-    if (recentStart < end) {
-      const res = await this.get<{ flights?: RawFlight[] }>(
-        `/flights/${encodeURIComponent(ident)}`,
-        params(recentStart, end),
-        `recent ${ident}`,
-        6 * 3600,
-        [404],
-        { flights: [] },
-      );
-      out.push(...(res.flights ?? []));
-    }
-    if (start < recentStart) {
-      // Older than the /flights window: try /history. Not every plan includes it, so failure is fine.
-      try {
-        const res = await this.get<{ flights?: RawFlight[] }>(
-          `/history/flights/${encodeURIComponent(ident)}`,
-          params(start, recentStart),
-          `history ${ident}`,
-          24 * 3600,
-          [404],
-          { flights: [] },
-        );
-        out.push(...(res.flights ?? []));
-      } catch {
-        // Recorded by the fetcher; the recent window is still usable.
-      }
-    }
-    return out.map(mapAeroFlight).sort((a, b) => (b.scheduledOut ?? '').localeCompare(a.scheduledOut ?? ''));
+    const end = Math.floor(Date.parse(before) / hour) * hour;
+    const start = Math.max(end - days * dayMs, Math.ceil(this.earliest(this.now()) / hour) * hour);
+    if (start >= end) return [];
+    const legs = await this.flights(ident, 'designator', start, end, `recent ${ident}`, 2, 6 * 3600);
+    return legs.sort((a, b) => (b.scheduledOut ?? '').localeCompare(a.scheduledOut ?? ''));
   }
 
-  async flightsByRegistration(registration: string, start: string, end: string): Promise<FlightLeg[]> {
-    const res = await this.get<{ flights?: RawFlight[] }>(
-      `/flights/${encodeURIComponent(registration)}`,
-      { start, end, ident_type: 'registration', max_pages: '1' },
-      `flights by ${registration}`,
-      ttlForInstant(end, this.now()),
-      [404],
-      { flights: [] },
-    );
-    return (res.flights ?? []).map(mapAeroFlight);
+  flightsByRegistration(registration: string, start: string, end: string): Promise<FlightLeg[]> {
+    return this.registrationRange(registration, Date.parse(start), Date.parse(end));
   }
 
-  async airportDepartures(airport: string, start: string, end: string): Promise<FlightLeg[]> {
-    const res = await this.get<{ departures?: RawFlight[] }>(
-      `/airports/${encodeURIComponent(airport)}/flights/departures`,
-      { start, end, type: 'Airline', max_pages: '2' },
-      `departures from ${airport}`,
-      ttlForInstant(end, this.now()),
-      [404],
-      { departures: [] },
-    );
-    return (res.departures ?? []).map(mapAeroFlight);
+  airportDepartures(airport: string, start: string, end: string): Promise<FlightLeg[]> {
+    return this.departuresRange(airport, Date.parse(start), Date.parse(end));
   }
 
   async airport(code: string): Promise<AirportInfo | undefined> {

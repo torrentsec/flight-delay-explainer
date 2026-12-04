@@ -73,7 +73,9 @@ The interface is built on research into how people read uncertain forecasts and 
 src/core/        pure logic: chain.ts, cause.ts, forecast.ts, compensation.ts, geo.ts, explain.ts (orchestrator)
 src/providers/   interfaces.ts plus aeroapi.ts, opensky.ts, adsblol.ts, awc.ts, and fixture.ts for tests and the demo
 src/fixtures/    the recorded demo flight
-src/worker/      index.ts (GET /api/explain, /api/health), cache.ts (KV and stale fallback), quota.ts
+src/worker/      index.ts (GET /api/explain, /api/health, daily prune), store.ts and stored.ts (D1 flight store),
+                 cache.ts (KV and stale fallback), quota.ts
+migrations/      D1 schema for the flight store
 src/web/app.ts   frontend, bundled to public/app.js (public/ also holds index.html and styles.css)
 test/            unit tests and the demo-flight end-to-end test
 ```
@@ -89,6 +91,9 @@ npm install
 cp .dev.vars.example .dev.vars        # then fill in your keys
 npx wrangler kv namespace create CACHE
 # paste the returned id into wrangler.jsonc → kv_namespaces[0].id
+npx wrangler d1 create flight-delay-explainer
+# paste the returned id into wrangler.jsonc → d1_databases[0].database_id and uncomment that block
+npx wrangler d1 migrations apply flight-delay-explainer --remote   # and --local for wrangler dev
 ```
 
 ### Secrets
@@ -147,21 +152,35 @@ Add **Workers KV Storage: Edit** only for the one-off `wrangler kv namespace cre
 
 ## Caching and quotas
 
-| Data | KV freshness |
-|---|---|
-| Schedules and history for days that are over | 24 h |
-| Today's or live flights | 3 min |
-| Weather | 10 min |
-| Live positions | 2 min |
+FlightAware AeroAPI is billed per result page, so flight data is stored, not just cached.
 
-Entries are kept 3 days past their freshness. If an upstream fails or rate-limits (HTTP 429/402), the stale copy is served and the UI says so in the sources list. Each request logs how many upstream calls it made per source. A per-source daily counter in KV adds a warning to the response and to the Worker logs once a source passes 80% of its budget.
+**The flight store (D1).** Every flight leg any query returns is saved once, as its own row, whichever query fetched it: a lookup by flight number, by aircraft, or an airport's departures. Alongside it, the store records which time ranges it has already fetched for each query. A lookup asks AeroAPI only for the part of its window that isn't stored yet, in a single call, and answers the rest from the store. So:
+
+- Recent history for a flight number is fetched once. After that, each lookup fetches only the newest stretch.
+- A leg that has landed or was cancelled, or any range more than 36 hours in the past, is never fetched again.
+- The earlier legs of your aircraft come from one query by registration instead of one lookup per leg. Any leg already stored is served straight from the store.
+- History older than AeroAPI's 10-day `/flights` window comes from the store as it builds up. The costlier `/history` endpoint isn't used.
+- A daily cron job deletes legs older than 30 days.
+
+| Stored range | Fetched again after |
+|---|---|
+| More than 36 h ago | Never |
+| Ended more than 6 h ago | 6 h |
+| Recent history, for turnaround and block times | 6 h |
+| Today's or live flights | 3 min |
+
+If AeroAPI fails or rate-limits, the stored copy is used and the sources list says so. Without a `DB` binding, the Worker falls back to caching raw AeroAPI responses in KV and adds a warning to each report.
+
+**Other sources (KV).** Weather is kept for 10 minutes and live positions for 2 minutes. OpenSky's history is kept for 24 hours. Entries are kept 3 days past their freshness and served stale if an upstream fails.
+
+Each request logs how many upstream calls it made per source. A per-source daily counter in KV adds a warning to the response and to the Worker logs once a source passes 80% of its budget.
 
 ## Data sources and terms
 
 All of these are used for personal, non-commercial purposes. Check each provider's current terms before doing anything else with them.
 
 - **FlightAware AeroAPI v4**: `https://aeroapi.flightaware.com/aeroapi`, with the key in the `x-apikey` header. Used for schedules, estimates and actuals, the aircraft and its inbound flight (`inbound_fa_flight_id`), recent history, and airport departures. Charged per result page, so cache hard. The Personal tier is for personal, non-commercial use only.
-  - Not verified (the docs site wasn't reachable when this was built): the Personal tier's monthly credit and per-minute rate limit (forum reports say 5–10 queries a minute), and whether `/history/flights` is included. `/flights/{ident}` only reaches back about 10 days. Older history is tried through `/history` and skipped if it isn't available.
+  - Not verified (the docs site wasn't reachable when this was built): the Personal tier's monthly credit and per-minute rate limit (forum reports say 5–10 queries a minute), and whether `/history/flights` is included. `/flights/{ident}` only reaches back about 10 days. Older history comes only from the flight store; `/history` isn't called.
 - **OpenSky Network** (`https://opensky-network.org/api`): flights by aircraft (`/flights/aircraft`), used to fill in missing actual times on earlier legs. OAuth2 client credentials only; Basic auth was removed in March 2026. Tokens last 30 minutes. Flight data comes from a nightly batch, so it can't help with today's legs. A query spans at most 2 days. A standard account gets 4,000 credits a day, and each historical flights query costs 30. Coverage is thin over parts of Asia and the Pacific. Non-commercial research use under OpenSky's terms.
 - **adsb.lol** (`https://api.adsb.lol/v2`): the aircraft's live position by registration, as a cross-check and to get its ICAO 24-bit address. No key is needed today, though the project says one may be required later. Data is ODbL. Keep request volume polite.
 - **aviationweather.gov** (`/api/data/metar?format=json`): METARs at the airport where the delay started. No key. A US government service; send a descriptive User-Agent and keep volume low.

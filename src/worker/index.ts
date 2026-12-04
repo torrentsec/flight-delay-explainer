@@ -23,10 +23,14 @@ import {
 } from './auth';
 import { CachedFetcher } from './cache';
 import { recordUsage } from './quota';
+import { FlightStore } from './store';
+import { RETAIN_MS, StoredFlightData } from './stored';
 
 export interface Env {
   ASSETS: Fetcher;
   CACHE?: KVNamespace;
+  /** Flight legs, stored once each. Without it, raw responses are cached in KV instead. */
+  DB?: D1Database;
   AUTH_USERNAME?: string;
   AUTH_PASSWORD_HASH?: string;
   SESSION_SECRET?: string;
@@ -77,13 +81,16 @@ async function handleExplain(url: URL, env: Env): Promise<Response> {
   if (env.OPENSKY_CLIENT_ID && env.OPENSKY_CLIENT_SECRET) {
     tracks.push(new OpenSkyProvider(env.OPENSKY_CLIENT_ID, env.OPENSKY_CLIENT_SECRET, fetcher));
   }
+  // With D1, legs are stored individually and only missing ranges are fetched. Without it, fall back to KV.
+  const aeroapi = new AeroApiProvider(env.AEROAPI_KEY, fetcher, { kvCache: !env.DB });
   const providers: Providers = {
-    flights: new AeroApiProvider(env.AEROAPI_KEY, fetcher),
+    flights: env.DB ? new StoredFlightData(aeroapi, new FlightStore(env.DB), fetcher.calls) : aeroapi,
     tracks,
     weather: new AwcWeatherProvider(fetcher),
   };
 
   const report = await explain({ flight, date, newTime }, providers);
+  if (!env.DB) report.warnings.push('The flight store (D1) is not set up, so more FlightAware calls are made than needed. See the README.');
   if (!env.OPENSKY_CLIENT_ID) report.gaps.push('OpenSky is not configured, so past ADS-B tracks were not checked.');
   report.sources = fetcher.calls;
   if (fetcher.calls.some((c) => c.stale)) {
@@ -157,11 +164,16 @@ export default {
       }
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       if (url.pathname === '/api/explain') return await handleExplain(url, env);
-      if (url.pathname === '/api/health') return json({ ok: true, aeroapi: !!env.AEROAPI_KEY, opensky: !!env.OPENSKY_CLIENT_ID, kv: !!env.CACHE });
+      if (url.pathname === '/api/health') return json({ ok: true, aeroapi: !!env.AEROAPI_KEY, opensky: !!env.OPENSKY_CLIENT_ID, kv: !!env.CACHE, store: !!env.DB });
       return json({ error: 'Not found' }, 404);
     } catch (err) {
       console.error(err);
       return json({ error: 'Something went wrong working this out. Try again in a minute.' }, 500);
     }
+  },
+
+  /** Daily: drop stored legs older than the history window needs. */
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    if (env.DB) await new FlightStore(env.DB).prune(Date.now() - RETAIN_MS);
   },
 } satisfies ExportedHandler<Env>;
