@@ -106,6 +106,16 @@ npm run typecheck
 npm run deploy     # wrangler deploy
 ```
 
+Live at https://flight-delay-explainer.stunt-cape-revoke.workers.dev (workers.dev only; preview URLs are off).
+
+Deploy with a narrowly scoped API token rather than a broad one. `wrangler deploy` needs only:
+
+| Scope | Permission |
+|---|---|
+| Account → this account only | Workers Scripts: Edit |
+
+Add **Workers KV Storage: Edit** only for the one-off `wrangler kv namespace create`. Run with `CLOUDFLARE_ACCOUNT_ID` set so wrangler doesn't need to list memberships.
+
 ## Caching and quotas
 
 | Data | KV freshness |
