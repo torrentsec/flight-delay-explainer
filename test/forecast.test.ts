@@ -71,3 +71,23 @@ describe('forecastDeparture', () => {
     expect(r.notes.join(' ')).toMatch(/turnaround/);
   });
 });
+
+describe('quantile dots', () => {
+  it('gives 20 ordered departure and arrival-delay quantiles that bracket the 80% range', async () => {
+    const { forecastDeparture, DOT_COUNT } = await import('../src/core/forecast');
+    const r = forecastDeparture({
+      scheduledOut: '2026-12-04T18:50:00Z',
+      scheduledIn: '2026-12-05T07:25:00Z',
+      newOut: '2026-12-04T21:00:00Z',
+      inbound: { actualOut: '2026-12-04T04:29:00Z', gateToGateMin: [880, 885, 890, 892, 878, 895] },
+      turnaroundMin: [108, 115, 118, 120, 122, 125],
+      blockMin: [703, 710, 716, 720, 722],
+    });
+    expect(r.departureDots).toHaveLength(DOT_COUNT);
+    expect(r.arrivalDelayDots).toHaveLength(DOT_COUNT);
+    const t = r.departureDots!.map((d) => Date.parse(d));
+    expect(t.every((x, i) => i === 0 || x >= t[i - 1]!)).toBe(true);
+    expect(t[1]!).toBeLessThanOrEqual(Date.parse(r.departure!.p10) + 60_000);
+    expect(t[18]!).toBeGreaterThanOrEqual(Date.parse(r.departure!.p90) - 60_000);
+  });
+});

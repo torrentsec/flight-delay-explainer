@@ -51,6 +51,22 @@ It flags the new time when it needs a shorter turnaround than any in the recent 
 - Meals and drinks are due after a departure delay of 2, 3 or 4 hours, depending on distance. A hotel is due for overnight delays.
 - The likely cause is linked to "extraordinary circumstances". This is an estimate, not legal advice.
 
+## Interface design
+
+The interface is built on research into how people read uncertain forecasts and use forms under stress.
+
+- **Answers first.** The result opens with three short answers: why it's late, whether the new time will hold, and whether you're owed money. The evidence follows below in the same order (the inverted pyramid, with progressive disclosure). The method and data sources are collapsed at the end.
+- **Uncertainty as dots, not a range.** Departure and arrival forecasts are quantile dotplots of 20 equally likely outcomes. People judge probabilities from these more accurately than from intervals or density curves (Kay et al., CHI 2016; Fernandes et al., CHI 2018). The airline's time and the 3-hour compensation threshold are drawn as rules, so you can count the dots on each side.
+- **Natural frequencies.** Chances read as "3 in 100" rather than "3%" (Gigerenzer & Hoffrage, 1995).
+- **Plain language and direct labels.** Copy follows GOV.UK style. Charts label their values directly instead of using a separate key (Tufte).
+- **Fewer decisions.** Dates are offered as Yesterday, Today and Tomorrow chips, with any other date one step away (Hick's law). The optional new-time field stays hidden until you ask for it.
+- **Forgiving validation.** A field is only marked wrong after you've used it (`:user-invalid`). Errors say how to fix the problem, are announced once to screen readers, and the first invalid field gets focus.
+- **Accessible by default.** It targets WCAG 2.2 AA:
+  - 44 px touch targets, visible focus and a skip link
+  - light and dark themes, using `light-dark()` with a fallback
+  - reduced-motion and forced-colors support
+  - checked with axe-core in both colour schemes
+
 ## Project layout
 
 ```
@@ -58,7 +74,7 @@ src/core/        pure logic: chain.ts, cause.ts, forecast.ts, compensation.ts, g
 src/providers/   interfaces.ts plus aeroapi.ts, opensky.ts, adsblol.ts, awc.ts, and fixture.ts for tests and the demo
 src/fixtures/    the recorded demo flight
 src/worker/      index.ts (GET /api/explain, /api/health), cache.ts (KV and stale fallback), quota.ts
-src/web/app.ts   frontend, bundled to public/app.js
+src/web/app.ts   frontend, bundled to public/app.js (public/ also holds index.html and styles.css)
 test/            unit tests and the demo-flight end-to-end test
 ```
 
