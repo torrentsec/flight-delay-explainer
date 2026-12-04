@@ -1,0 +1,22 @@
+{
+  "name": "flight-delay-explainer",
+  "version": "0.1.0",
+  "description": "Why is my flight late, will the new time hold, and am I owed UK261/EU261 compensation?",
+  "license": "AGPL-3.0-or-later",
+  "author": "torrentsec",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "tsc -p tsconfig.web.json",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261202.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  }
+}
