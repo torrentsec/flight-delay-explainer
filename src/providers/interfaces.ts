@@ -39,6 +39,21 @@ export interface FlightDataProvider {
   airport?(code: string): Promise<AirportInfo | undefined>;
 }
 
+/**
+ * Raw time-range queries, so a store can ask for just the part of a window it hasn't got.
+ * Instants are epoch milliseconds and windows are [start, end) on scheduled departure.
+ */
+export interface FlightRangeSource {
+  readonly name: string;
+  identRange(ident: string, start: number, end: number): Promise<FlightLeg[]>;
+  registrationRange(registration: string, start: number, end: number): Promise<FlightLeg[]>;
+  departuresRange(airport: string, start: number, end: number): Promise<FlightLeg[]>;
+  flightById(id: string): Promise<FlightLeg | undefined>;
+  airport?(code: string): Promise<AirportInfo | undefined>;
+  /** The earliest instant the range queries can reach. */
+  earliest(now: number): number;
+}
+
 export interface TrackProvider {
   readonly name: string;
   /** Flights seen for an aircraft between two instants. Usually only available for past days. */
@@ -67,6 +82,8 @@ export interface Fetcher {
     key: string;
     ttlSeconds: number;
     request: () => Promise<Response>;
+    /** Read and write the KV cache. Default true; turn off when the caller stores the data itself. */
+    cache?: boolean;
     /** HTTP statuses that mean "no data" rather than failure. */
     emptyOn?: number[];
     empty?: T;

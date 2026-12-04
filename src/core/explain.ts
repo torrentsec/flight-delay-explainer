@@ -221,17 +221,23 @@ export async function explain(query: ExplainQuery, p: Providers, opts: ExplainOp
   const chain: FlightLeg[] = [target];
   let truncated = false;
   const cutoff = (ms(target.scheduledOut) ?? now) - maxHours * H;
+  // One query for everything the aircraft flew in the window usually finds every earlier leg,
+  // instead of one lookup per leg.
   let byReg: FlightLeg[] | undefined;
+  if (target.registration && target.scheduledOut && p.flights.flightsByRegistration) {
+    byReg =
+      (await attempt(gaps, `flights by ${target.registration}`, () =>
+        p.flights.flightsByRegistration!(target.registration!, new Date(cutoff - 12 * H).toISOString(), target.scheduledOut!),
+      )) ?? [];
+  }
   while (chain.length < 1 + maxLegs) {
     const cur = chain[0]!;
     let prev: FlightLeg | undefined;
     if (cur.inboundId) {
-      prev = await attempt(gaps, `the flight before ${cur.ident}`, () => p.flights.flightById(cur.inboundId!));
-    } else if (cur.registration && p.flights.flightsByRegistration) {
-      byReg ??=
-        (await attempt(gaps, `flights by ${cur.registration}`, () =>
-          p.flights.flightsByRegistration!(cur.registration!, new Date(cutoff - 12 * H).toISOString(), target.scheduledOut!),
-        )) ?? [];
+      prev =
+        byReg?.find((f) => f.id === cur.inboundId) ??
+        (await attempt(gaps, `the flight before ${cur.ident}`, () => p.flights.flightById(cur.inboundId!)));
+    } else if (cur.registration && byReg) {
       prev = byReg
         .filter((f) => label(f.destination) === label(cur.origin) && (f.scheduledIn ?? '') <= (cur.scheduledOut ?? ''))
         .sort((a, b) => (b.scheduledIn ?? '').localeCompare(a.scheduledIn ?? ''))[0];

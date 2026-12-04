@@ -17,6 +17,14 @@
   // KV namespace "flight-delay-explainer-CACHE". For your own account, create one with
   // `npx wrangler kv namespace create CACHE` and paste its id here.
   "kv_namespaces": [{ "binding": "CACHE", "id": "c2aeb40d175c446fbe0381f94f8c95bc" }],
+  // D1 database "flight-delay-explainer" stores flight legs once each, so lookups only fetch what's missing.
+  // For your own account: `npx wrangler d1 create flight-delay-explainer`, paste the id here, then
+  // `npx wrangler d1 migrations apply flight-delay-explainer --remote`. Without the binding, the Worker falls back to KV.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "flight-delay-explainer", "database_id": "6644d2a0-9a6e-4659-bc6f-7909424dc8dc", "migrations_dir": "migrations" }
+  ],
+  // Prunes stored legs older than 30 days.
+  "triggers": { "crons": ["17 4 * * *"] },
   "vars": {
     // Daily call budgets used only for warnings; set them to your plan's real numbers.
     "AEROAPI_DAILY_BUDGET": "60",

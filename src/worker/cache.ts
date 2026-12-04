@@ -25,9 +25,10 @@ export class CachedFetcher implements Fetcher {
 
   async json<T>(opts: Parameters<Fetcher['json']>[0] & { empty?: T }): Promise<T> {
     const { source, what, key, ttlSeconds } = opts;
+    const kv = opts.cache === false ? undefined : this.kv;
     let cached: Entry<T> | null = null;
     try {
-      cached = this.kv ? await this.kv.get<Entry<T>>(key, 'json') : null;
+      cached = kv ? await kv.get<Entry<T>>(key, 'json') : null;
     } catch {
       cached = null;
     }
@@ -50,8 +51,8 @@ export class CachedFetcher implements Fetcher {
         value = (await res.json()) as T;
       }
       const at = this.now();
-      if (this.kv) {
-        await this.kv
+      if (kv) {
+        await kv
           .put(key, JSON.stringify({ v: value, at } satisfies Entry<T>), {
             expirationTtl: Math.max(60, ttlSeconds + STALE_KEEP_SECONDS),
           })
