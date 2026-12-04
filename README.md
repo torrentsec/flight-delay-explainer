@@ -92,7 +92,7 @@ cp .dev.vars.example .dev.vars        # then fill in your keys
 npx wrangler kv namespace create CACHE
 # paste the returned id into wrangler.jsonc → kv_namespaces[0].id
 npx wrangler d1 create flight-delay-explainer
-# paste the returned id into wrangler.jsonc → d1_databases[0].database_id and uncomment that block
+# paste the returned id into wrangler.jsonc → d1_databases[0].database_id
 npx wrangler d1 migrations apply flight-delay-explainer --remote   # and --local for wrangler dev
 ```
 
