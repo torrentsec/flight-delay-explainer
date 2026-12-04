@@ -26,7 +26,7 @@ export class QuotaError extends Error {
 
 export interface FlightDataProvider {
   readonly name: string;
-  /** Flights with this ident (e.g. "KE908") whose scheduled departure falls on the given local date. */
+  /** Flights with this ident (e.g. "BA117") whose scheduled departure falls on the given local date. */
   flightsByIdent(ident: string, date: string): Promise<FlightLeg[]>;
   /** A specific flight instance by the provider's id. */
   flightById(id: string): Promise<FlightLeg | undefined>;

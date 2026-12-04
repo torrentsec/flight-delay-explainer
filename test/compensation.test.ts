@@ -16,10 +16,10 @@ const applies = (from: string, to: string, op?: string) =>
 
 describe('which scheme applies', () => {
   it('UK departures are covered by UK261 on any airline', () => {
-    expect(applies('LHR', 'ICN', 'KAL')).toEqual({ UK261: true, EU261: false });
+    expect(applies('LHR', 'ICN', 'XXA')).toEqual({ UK261: true, EU261: false });
   });
   it('UK arrivals only on UK or EU airlines', () => {
-    expect(applies('ICN', 'LHR', 'KAL')).toEqual({ UK261: false, EU261: false });
+    expect(applies('ICN', 'LHR', 'XXA')).toEqual({ UK261: false, EU261: false });
     expect(applies('JFK', 'LHR', 'BAW')).toEqual({ UK261: true, EU261: false });
     expect(applies('JFK', 'LHR', 'AFR')).toEqual({ UK261: true, EU261: false });
   });

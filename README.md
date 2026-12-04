@@ -8,7 +8,7 @@ Type a flight number and date. The app answers three questions:
 
 It runs as one Cloudflare Worker that serves the static frontend and a small JSON API. Every third-party call happens on the server, so API keys never reach the browser. Responses are cached in Workers KV to stay within free quotas. It's for personal, non-commercial use.
 
-There is a built-in demo that runs on one recorded flight and needs no keys. Add `?demo=1` to a results link for that flight; the flight and date are in `src/fixtures/`.
+There is a built-in demo that runs on one recorded flight and needs no keys. Open `/#XX303/2026-12-04?demo=1`, or use the demo link on the home page. The flight is made up.
 
 ## How it works
 
