@@ -58,7 +58,7 @@ export function bestIn(leg: FlightLeg): { t?: string; q: TimeQuality } {
 
 /**
  * Analyses an aircraft's rotation, oldest leg first and the target flight last,
- * and finds the first leg where lateness appears that the previous leg doesn't explain.
+ * and finds the leg where the lateness that reached the target first appeared.
  *
  * `minTurnMin(i)` gives the shortest realistic turnaround before leg i
  * (for example the minimum seen in recent history).
@@ -105,19 +105,30 @@ export function analyseChain(
     }
   }
 
+  // Work backwards from the target: while the delay is mostly inherited from the inbound,
+  // step back a leg; stop at the leg whose own lateness can't be explained by the one before.
   let sourceIndex = -1;
   let sourceKind: ChainResult['sourceKind'];
-  for (let i = 0; i < out.length; i++) {
-    const a = out[i]!;
-    if ((a.originDelayMin ?? 0) >= LATE_THRESHOLD_MIN) {
-      sourceIndex = i;
-      sourceKind = 'departure';
-      break;
-    }
-    // Lateness that appears in the air only matters if a later leg exists to inherit it.
-    if (i < out.length - 1 && (a.enrouteGainMin ?? 0) >= ENROUTE_THRESHOLD_MIN) {
-      sourceIndex = i;
-      sourceKind = 'enroute';
+  let i = out.length - 1;
+  if ((out[i]?.departureDelayMin ?? 0) >= LATE_THRESHOLD_MIN) {
+    while (i >= 0) {
+      const a = out[i]!;
+      const inherited = a.propagatedMin ?? 0;
+      const own = a.originDelayMin ?? 0;
+      if (i > 0 && inherited >= LATE_THRESHOLD_MIN && inherited >= own) {
+        const prev = out[i - 1]!;
+        if ((prev.enrouteGainMin ?? 0) >= ENROUTE_THRESHOLD_MIN && (prev.departureDelayMin ?? 0) < LATE_THRESHOLD_MIN) {
+          sourceIndex = i - 1;
+          sourceKind = 'enroute';
+          break;
+        }
+        i--;
+        continue;
+      }
+      if (own >= LATE_THRESHOLD_MIN) {
+        sourceIndex = i;
+        sourceKind = 'departure';
+      }
       break;
     }
   }

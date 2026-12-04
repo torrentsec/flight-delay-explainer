@@ -118,6 +118,8 @@ export interface CompensationResult {
   disclaimer: string;
 }
 
+export const chanceText = (p: number) => (p < 0.01 ? 'under 1% chance' : p > 0.99 ? 'over 99% chance' : `about a ${Math.round(p * 100)}% chance`);
+
 const money = (amount: number, currency: 'GBP' | 'EUR') => (currency === 'GBP' ? `£${amount}` : `€${amount}`);
 
 export function assessCompensation(input: CompensationInput): CompensationResult {
@@ -160,7 +162,7 @@ export function assessCompensation(input: CompensationInput): CompensationResult
         ? `${money(s.reducedAmount, s.currency)} if it arrives 3–4 hours late, ${money(s.amount!, s.currency)} at 4 hours or more`
         : `${money(s.amount!, s.currency)}`;
     const chance = p3 < 0.1 ? 'Probably not' : p3 < 0.4 ? 'Unlikely' : p3 < 0.7 ? 'Possibly' : 'Probably';
-    verdict = `${chance}: about a ${Math.round(p3 * 100)}% chance the arrival delay reaches 3 hours. Under ${s.scheme} that would be ${amounts}.`;
+    verdict = `${chance}: ${chanceText(p3)} the arrival delay reaches 3 hours. Under ${s.scheme} that would be ${amounts}.`;
   }
 
   const extra = input.cause.extraordinary;
