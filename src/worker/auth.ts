@@ -114,28 +114,36 @@ export function loginPage(opts: { next: string; error?: string; status?: number 
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="robots" content="noindex" />
-    <title>Sign in · Flight delay explainer</title>
+    <title>Sign in · Delay explainer</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <header><h1>Why is my flight late?</h1></header>
-    <main>
-      <form method="post" action="/login" aria-labelledby="login-title">
-        <h2 id="login-title">Sign in</h2>
+    <header class="topbar">
+      <span class="brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" /></svg>
+        <span>Delay explainer</span>
+      </span>
+    </header>
+    <main id="main" class="signin">
+      <div class="intro">
+        <h1 id="login-title">Sign in</h1>
+        <p class="lede">This is a private tool. Sign in to look up a flight.</p>
+      </div>
+      <form method="post" action="/login" class="panel" aria-labelledby="login-title">
         <input type="hidden" name="next" value="${esc(opts.next)}" />
+        ${opts.error ? `<div class="callout tone-bad" role="alert" style="margin:0 0 var(--s5)"><p>${esc(opts.error)}</p></div>` : ''}
         <div class="field">
           <label for="username">Username</label>
-          <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+          <input id="username" name="username" class="input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required ${opts.error ? '' : 'autofocus'} />
         </div>
         <div class="field">
           <label for="password">Password</label>
-          <input id="password" name="password" type="password" autocomplete="current-password" required />
-          <p class="error" role="alert">${opts.error ? esc(opts.error) : ''}</p>
+          <input id="password" name="password" class="input" type="password" autocomplete="current-password" required ${opts.error ? 'autofocus' : ''} />
         </div>
-        <button type="submit">Sign in</button>
+        <button type="submit" class="button button-primary">Sign in</button>
       </form>
     </main>
   </body>

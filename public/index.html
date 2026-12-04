@@ -2,48 +2,99 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <title>Flight delay explainer</title>
+    <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0d0f13" media="(prefers-color-scheme: dark)" />
+    <title>Why is my flight late?</title>
     <link rel="stylesheet" href="/styles.css" />
     <script type="module" src="/app.js"></script>
   </head>
-  <body>
-    <header>
-      <h1><a href="/">Why is my flight late?</a></h1>
+  <body data-view="search">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Delay explainer, new search">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" /></svg>
+        <span>Delay explainer</span>
+      </a>
+      <a class="topbar-link" href="/logout">Sign out</a>
     </header>
-    <main>
-      <form id="search" aria-labelledby="search-title" novalidate>
-        <h2 id="search-title" class="visually-hidden">Look up a flight</h2>
-        <div class="field">
-          <label for="flight">Flight number <span aria-hidden="true">*</span></label>
-          <input id="flight" name="flight" type="text" required pattern="[A-Za-z0-9]{2,3}\s?\d{1,4}[A-Za-z]?"
-            autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search"
-            placeholder="BA117" aria-describedby="flight-help flight-error" />
-          <p id="flight-help" class="help">Airline code and number, e.g. BA117.</p>
-          <p id="flight-error" class="error" aria-live="polite"></p>
+
+    <main id="main" tabindex="-1">
+      <!-- Search -->
+      <section id="search-view" class="view" aria-labelledby="search-title">
+        <div class="intro">
+          <h1 id="search-title">Why is my flight late?</h1>
+          <p class="lede">Find out what's really behind the delay, whether the new time will hold, and whether you're owed compensation.</p>
         </div>
-        <div class="field">
-          <label for="date">Departure date (local)</label>
-          <input id="date" name="date" type="date" required />
-        </div>
-        <details>
-          <summary>The airline gave me a new time</summary>
+
+        <form id="search" class="panel search" novalidate>
           <div class="field">
-            <label for="newTime">New departure time (local)</label>
-            <input id="newTime" name="newTime" type="time" aria-describedby="newtime-help" />
-            <p id="newtime-help" class="help">Use this if the airline's message is newer than the flight data.</p>
+            <label for="flight">Flight number</label>
+            <p id="flight-hint" class="hint">Airline code and number, like BA117</p>
+            <input id="flight" name="flight" class="input input-flight" type="text" required
+              pattern="[A-Za-z0-9]{2,3}\s?\d{1,4}[A-Za-z]?" maxlength="9"
+              autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"
+              aria-describedby="flight-hint" data-error="flight-error" />
+            <p id="flight-error" class="field-error">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm-.9 4h1.8v5.2H9.1zm.9 8.6a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2Z" /></svg>
+              <span>Enter a flight number, like BA117</span>
+            </p>
           </div>
-        </details>
-        <button type="submit">Explain this flight</button>
-        <p class="demo">Or <a href="#XX303/2026-12-04?demo=1">try the demo</a> (recorded data).</p>
-      </form>
-      <p id="status" role="status" class="status"></p>
-      <div id="results"></div>
+
+          <fieldset class="field">
+            <legend>Departure date</legend>
+            <p id="day-hint" class="hint">At the departure airport</p>
+            <div class="chips">
+              <label class="chip"><input type="radio" name="day" id="day-yesterday" /><span>Yesterday</span></label>
+              <label class="chip"><input type="radio" name="day" id="day-today" checked /><span>Today</span></label>
+              <label class="chip"><input type="radio" name="day" id="day-tomorrow" /><span>Tomorrow</span></label>
+              <label class="chip"><input type="radio" name="day" id="day-other" value="other" /><span>Other date</span></label>
+            </div>
+            <div class="other-date">
+              <label for="date" class="visually-hidden">Other departure date</label>
+              <input id="date" name="date" class="input" type="date" />
+            </div>
+          </fieldset>
+
+          <details class="disclosure" id="new-time-details">
+            <summary>The airline gave me a new departure time</summary>
+            <div class="field">
+              <label for="newTime">New departure time</label>
+              <p id="newtime-hint" class="hint">Local time. Add this if the airline's message is newer than the departure boards.</p>
+              <input id="newTime" name="newTime" class="input input-time" type="time" aria-describedby="newtime-hint" />
+            </div>
+          </details>
+
+          <button type="submit" class="button button-primary">
+            <span>Explain my flight</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.3 4.3 13 10l-5.7 5.7-1.4-1.4L10.2 10 5.9 5.7z" /></svg>
+          </button>
+          <p class="search-alt">No flight handy? <a href="#XX303/2026-12-04?demo=1">See an example</a></p>
+        </form>
+
+        <ul class="promise" aria-label="What you'll find out">
+          <li><span class="promise-n" aria-hidden="true">1</span>What's really causing the delay</li>
+          <li><span class="promise-n" aria-hidden="true">2</span>Whether the new time will hold</li>
+          <li><span class="promise-n" aria-hidden="true">3</span>Whether you're owed compensation</li>
+        </ul>
+      </section>
+
+      <!-- Result -->
+      <section id="result-view" class="view" aria-label="Result" hidden>
+        <div class="querybar">
+          <p id="query-summary" class="query-summary"></p>
+          <button id="edit" type="button" class="button button-quiet button-small">Change</button>
+        </div>
+        <div id="results"></div>
+      </section>
     </main>
-    <footer>
-      <p>An estimate from public flight data, for personal use. Not legal advice.</p>
-      <p><a href="/logout">Sign out</a></p>
+
+    <footer class="footer">
+      <p>Estimates from public flight data, for personal use. Not legal advice.</p>
     </footer>
+
+    <p id="announcer" class="visually-hidden" aria-live="polite"></p>
   </body>
 </html>

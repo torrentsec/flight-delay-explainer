@@ -102,8 +102,19 @@ export interface ForecastResult {
   shortestTurnSeenMin?: number;
   turnTooShort: boolean;
   inboundArrival?: Range;
+  /**
+   * 20 evenly spaced quantiles (2.5%, 7.5%, …, 97.5%) of the gate departure, for a quantile
+   * dotplot: each value stands for a 1-in-20 outcome (Kay et al., CHI 2016).
+   */
+  departureDots?: string[];
+  /** The same 20 quantiles of the arrival delay, in minutes. */
+  arrivalDelayDots?: number[];
   notes: string[];
 }
+
+export const DOT_COUNT = 20;
+const dotQuantiles = (sorted: number[]) =>
+  Array.from({ length: DOT_COUNT }, (_, i) => quantile(sorted, (i + 0.5) / DOT_COUNT));
 
 const toRange = (sorted: number[]): Range => ({
   p10: isoFromMs(quantile(sorted, 0.1)),
@@ -185,6 +196,7 @@ export function forecastDeparture(input: ForecastInput): ForecastResult {
 
   departures.sort((a, b) => a - b);
   result.departure = toRange(departures);
+  if (result.method === 'monte-carlo') result.departureDots = dotQuantiles(departures).map(isoFromMs);
 
   if (block) {
     const arrivals = new Array<number>(N);
@@ -195,6 +207,7 @@ export function forecastDeparture(input: ForecastInput): ForecastResult {
     arrivals.sort((a, b) => a - b);
     result.arrival = toRange(arrivals);
     const delays = arrivals.map((a) => (a - schedIn) / MIN);
+    if (result.method === 'monte-carlo') result.arrivalDelayDots = dotQuantiles(delays).map(Math.round);
     const share = (h: number) => delays.filter((d) => d >= h * 60).length / N;
     result.pArrivalDelayAtLeast = { h2: share(2), h3: share(3), h4: share(4) };
     result.arrivalDelayMin = {
