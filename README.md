@@ -81,6 +81,9 @@ npx wrangler kv namespace create CACHE
 |---|---|---|
 | `AEROAPI_KEY` | yes | FlightAware AeroAPI. Sign up for the Personal tier. |
 | `OPENSKY_CLIENT_ID`, `OPENSKY_CLIENT_SECRET` | optional | OpenSky account page → API client (OAuth2 client credentials). |
+| `AUTH_USERNAME` | yes | The sign-in username. |
+| `AUTH_PASSWORD_HASH` | yes | `node scripts/hash-password.mjs`, which reads the password from stdin and prints a PBKDF2-SHA256 hash. The password itself is never stored. |
+| `SESSION_SECRET` | yes | Any long random string, e.g. `openssl rand -base64 32`. Changing it signs everyone out. |
 
 For local dev, put them in `.dev.vars`. That file is git-ignored; only `.dev.vars.example` is committed. For production:
 
@@ -91,6 +94,16 @@ npx wrangler secret put OPENSKY_CLIENT_SECRET
 ```
 
 The daily budgets in `wrangler.jsonc` → `vars` are used only for warnings. Set them to your plan's real numbers.
+
+### Sign-in
+
+Everything, including the page and the API, sits behind a single-user sign-in. The Worker runs first on every request (`run_worker_first: true`) and serves only `/login` and `/styles.css` without a session. After signing in you get a signed, HttpOnly, Secure cookie that lasts 30 days. Ten failed attempts from one IP address lock that address out for 15 minutes. If any of the three sign-in secrets is missing, the Worker refuses every request instead of running unprotected.
+
+To change the password:
+
+```sh
+node scripts/hash-password.mjs | npx wrangler secret put AUTH_PASSWORD_HASH
+```
 
 ### Local dev
 

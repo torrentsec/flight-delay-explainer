@@ -6,11 +6,30 @@ import { AwcWeatherProvider } from '../providers/awc';
 import { fixtureProviders } from '../providers/fixture';
 import type { Providers, TrackProvider } from '../providers/interfaces';
 import { OpenSkyProvider } from '../providers/opensky';
+import {
+  authConfigured,
+  clearFailures,
+  clearedCookie,
+  createSession,
+  loginPage,
+  readCookie,
+  recordFailure,
+  safeNext,
+  SESSION_COOKIE,
+  sessionCookie,
+  tooManyFailures,
+  verifyPassword,
+  verifySession,
+} from './auth';
 import { CachedFetcher } from './cache';
 import { recordUsage } from './quota';
 
 export interface Env {
+  ASSETS: Fetcher;
   CACHE?: KVNamespace;
+  AUTH_USERNAME?: string;
+  AUTH_PASSWORD_HASH?: string;
+  SESSION_SECRET?: string;
   AEROAPI_KEY?: string;
   OPENSKY_CLIENT_ID?: string;
   OPENSKY_CLIENT_SECRET?: string;
@@ -81,11 +100,62 @@ async function handleExplain(url: URL, env: Env): Promise<Response> {
   return json(report, report.found ? 200 : 404);
 }
 
+/** Served without a session so the login page can be styled. */
+const PUBLIC_ASSETS = new Set(['/styles.css']);
+
+const redirect = (location: string, cookie?: string) =>
+  new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store', ...(cookie ? { 'set-cookie': cookie } : {}) } });
+
+async function handleLogin(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  if (request.method === 'GET') return loginPage({ next: safeNext(url.searchParams.get('next')) });
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const origin = request.headers.get('origin');
+  if (origin && origin !== url.origin) return json({ error: 'Cross-site sign-in refused' }, 403);
+
+  const form = await request.formData();
+  const next = safeNext(String(form.get('next') ?? ''));
+  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  if (await tooManyFailures(env, ip)) {
+    return loginPage({ next, error: 'Too many failed attempts. Try again in 15 minutes.', status: 429 });
+  }
+
+  const username = String(form.get('username') ?? '');
+  const password = String(form.get('password') ?? '');
+  // Always run the password check so a wrong username takes as long as a wrong password.
+  const passwordOk = await verifyPassword(password, env.AUTH_PASSWORD_HASH!);
+  if (!passwordOk || username !== env.AUTH_USERNAME) {
+    await recordFailure(env, ip);
+    return loginPage({ next, error: 'Wrong username or password.', status: 401 });
+  }
+  await clearFailures(env, ip);
+  return redirect(next, sessionCookie(await createSession(env)));
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
     try {
+      if (!authConfigured(env)) {
+        return new Response('Sign-in is not configured. Set AUTH_USERNAME, AUTH_PASSWORD_HASH and SESSION_SECRET.', { status: 503 });
+      }
+      if (url.pathname === '/login') return await handleLogin(request, env);
+      if (url.pathname === '/logout') return redirect('/login', clearedCookie());
+      if (PUBLIC_ASSETS.has(url.pathname)) return env.ASSETS.fetch(request);
+
+      if (!(await verifySession(env, readCookie(request, SESSION_COOKIE)))) {
+        if (url.pathname.startsWith('/api/')) return json({ error: 'Sign in first.' }, 401);
+        return redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
+      }
+
+      if (!url.pathname.startsWith('/api/')) {
+        const res = await env.ASSETS.fetch(request);
+        const out = new Response(res.body, res);
+        out.headers.set('cache-control', 'private, no-cache');
+        return out;
+      }
+      if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       if (url.pathname === '/api/explain') return await handleExplain(url, env);
       if (url.pathname === '/api/health') return json({ ok: true, aeroapi: !!env.AEROAPI_KEY, opensky: !!env.OPENSKY_CLIENT_ID, kv: !!env.CACHE });
       return json({ error: 'Not found' }, 404);
