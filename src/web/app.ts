@@ -278,7 +278,7 @@ flightInput.addEventListener('input', () => {
 flightInput.addEventListener('blur', () => {
   if (flightInput.value && !flightInput.checkValidity()) {
     flightInput.setAttribute('aria-invalid', 'true');
-    flightError.textContent = 'Use the airline code and number, e.g. KE908.';
+    flightError.textContent = 'Use the airline code and number, e.g. BA117.';
   }
 });
 
@@ -286,7 +286,7 @@ form.addEventListener('submit', (e) => {
   e.preventDefault();
   if (!flightInput.checkValidity()) {
     flightInput.setAttribute('aria-invalid', 'true');
-    flightError.textContent = flightInput.value ? 'Use the airline code and number, e.g. KE908.' : 'Enter a flight number.';
+    flightError.textContent = flightInput.value ? 'Use the airline code and number, e.g. BA117.' : 'Enter a flight number.';
     flightInput.focus();
     return;
   }

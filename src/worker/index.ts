@@ -1,5 +1,5 @@
 import { explain } from '../core/explain';
-import { KE908_FIXTURE, KE908_NOW } from '../fixtures/ke908';
+import { DEMO_FIXTURE, DEMO_NOW } from '../fixtures/demo';
 import { AdsbLolProvider } from '../providers/adsblol';
 import { AeroApiProvider } from '../providers/aeroapi';
 import { AwcWeatherProvider } from '../providers/awc';
@@ -39,13 +39,13 @@ async function handleExplain(url: URL, env: Env): Promise<Response> {
   const newTime = url.searchParams.get('newTime') || undefined;
   const demo = url.searchParams.get('demo') === '1';
 
-  if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(flight)) return json({ error: 'Enter a flight number like KE908 or BA117.' }, 400);
+  if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(flight)) return json({ error: 'Enter a flight number like BA117.' }, 400);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: 'The date must look like 2026-12-04.' }, 400);
   if (newTime && !/^\d{2}:\d{2}$/.test(newTime)) return json({ error: 'The new time must look like 21:00.' }, 400);
 
   if (demo) {
-    const report = await explain({ flight, date, newTime }, fixtureProviders(KE908_FIXTURE), { now: Date.parse(KE908_NOW) });
-    report.warnings.push('Demo mode: recorded data for KE908 on 4 December 2026, not live data.');
+    const report = await explain({ flight, date, newTime }, fixtureProviders(DEMO_FIXTURE), { now: Date.parse(DEMO_NOW) });
+    report.warnings.push('Demo mode: recorded data for demo flight XX303 on 4 December 2026, not live data.');
     return json(report, report.found ? 200 : 404);
   }
 

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { explain, formatLocal } from '../src/core/explain';
-import { KE908_FIXTURE, KE908_NOW } from '../src/fixtures/ke908';
+import { DEMO_FIXTURE, DEMO_NOW } from '../src/fixtures/demo';
 import { fixtureProviders } from '../src/providers/fixture';
 
-describe('KE908 LHR→ICN, 4 Dec 2026 (fixture)', async () => {
-  const report = await explain({ flight: 'KE908', date: '2026-12-04' }, fixtureProviders(KE908_FIXTURE), {
-    now: Date.parse(KE908_NOW),
+describe('Demo flight XX303 LHR→ICN, 4 Dec 2026 (fixture)', async () => {
+  const report = await explain({ flight: 'XX303', date: '2026-12-04' }, fixtureProviders(DEMO_FIXTURE), {
+    now: Date.parse(DEMO_NOW),
   });
   const tz = 'Europe/London';
 
@@ -15,12 +15,12 @@ describe('KE908 LHR→ICN, 4 Dec 2026 (fixture)', async () => {
     expect(report.flight?.newOutFrom).toBe('airline');
   });
 
-  it('walks back through KE907 and KE418 on HL8347', () => {
-    expect(report.timeline.map((r) => r.ident)).toEqual(['KE418', 'KE907', 'KE908']);
-    const ke907 = report.timeline[1]!;
-    expect(ke907.departureDelayMin).toBe(169);
-    expect(ke907.isSource).toBe(true);
-    // The inbound KE418 arrived before its scheduled 06:30 KST.
+  it('walks back through XX302 and XX301 on DEMO01', () => {
+    expect(report.timeline.map((r) => r.ident)).toEqual(['XX301', 'XX302', 'XX303']);
+    const xx302 = report.timeline[1]!;
+    expect(xx302.departureDelayMin).toBe(169);
+    expect(xx302.isSource).toBe(true);
+    // The inbound XX301 arrived before its scheduled 06:30 KST.
     expect(report.timeline[0]!.arrivalDelayMin).toBeLessThan(0);
   });
 
@@ -59,6 +59,6 @@ describe('KE908 LHR→ICN, 4 Dec 2026 (fixture)', async () => {
   });
 
   it('notes where the data runs out', () => {
-    expect(report.gaps.some((g) => g.includes('before KE418'))).toBe(true);
+    expect(report.gaps.some((g) => g.includes('before XX301'))).toBe(true);
   });
 });

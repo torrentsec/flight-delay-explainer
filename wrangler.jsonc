@@ -3,14 +3,18 @@
   "name": "flight-delay-explainer",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-01",
+  // Serve only on the workers.dev URL; no per-version preview URLs.
+  "workers_dev": true,
+  "preview_urls": false,
   "assets": {
     "directory": "./public",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
   "build": { "command": "npm run build:web" },
-  // Create with: npx wrangler kv namespace create CACHE, then paste the id here.
-  "kv_namespaces": [{ "binding": "CACHE", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  // KV namespace "flight-delay-explainer-CACHE". For your own account, create one with
+  // `npx wrangler kv namespace create CACHE` and paste its id here.
+  "kv_namespaces": [{ "binding": "CACHE", "id": "c2aeb40d175c446fbe0381f94f8c95bc" }],
   "vars": {
     // Daily call budgets used only for warnings; set them to your plan's real numbers.
     "AEROAPI_DAILY_BUDGET": "60",

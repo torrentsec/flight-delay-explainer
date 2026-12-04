@@ -8,7 +8,7 @@ Type a flight number and date. The app answers three questions:
 
 It runs as one Cloudflare Worker that serves the static frontend and a small JSON API. Every third-party call happens on the server, so API keys never reach the browser. Responses are cached in Workers KV to stay within free quotas. It's for personal, non-commercial use.
 
-There is a built-in demo, KE908 London → Seoul on 4 December 2026. It runs on recorded data and needs no keys: open `/#KE908/2026-12-04?demo=1`.
+There is a built-in demo that runs on one recorded flight and needs no keys. Open `/#XX303/2026-12-04?demo=1`, or use the demo link on the home page. The flight is made up.
 
 ## How it works
 
@@ -56,10 +56,10 @@ It flags the new time when it needs a shorter turnaround than any in the recent 
 ```
 src/core/        pure logic: chain.ts, cause.ts, forecast.ts, compensation.ts, geo.ts, explain.ts (orchestrator)
 src/providers/   interfaces.ts plus aeroapi.ts, opensky.ts, adsblol.ts, awc.ts, and fixture.ts for tests and the demo
-src/fixtures/    the recorded KE908 case
+src/fixtures/    the recorded demo flight
 src/worker/      index.ts (GET /api/explain, /api/health), cache.ts (KV and stale fallback), quota.ts
 src/web/app.ts   frontend, bundled to public/app.js
-test/            unit tests and the KE908 end-to-end test
+test/            unit tests and the demo-flight end-to-end test
 ```
 
 Each data source sits behind an interface: `FlightDataProvider`, `TrackProvider` or `WeatherProvider`. To swap one, implement the interface and wire it up in `src/worker/index.ts`.
@@ -96,7 +96,7 @@ The daily budgets in `wrangler.jsonc` → `vars` are used only for warnings. Set
 
 ```sh
 npm run dev        # wrangler dev: builds the frontend, then serves http://localhost:8787
-npm test           # unit tests and the KE908 fixture test, no network needed
+npm test           # unit tests and the demo fixture test, no network needed
 npm run typecheck
 ```
 
@@ -105,6 +105,16 @@ npm run typecheck
 ```sh
 npm run deploy     # wrangler deploy
 ```
+
+Live at https://flight-delay-explainer.stunt-cape-revoke.workers.dev (workers.dev only; preview URLs are off).
+
+Deploy with a narrowly scoped API token rather than a broad one. `wrangler deploy` needs only:
+
+| Scope | Permission |
+|---|---|
+| Account → this account only | Workers Scripts: Edit |
+
+Add **Workers KV Storage: Edit** only for the one-off `wrangler kv namespace create`. Run with `CLOUDFLARE_ACCOUNT_ID` set so wrangler doesn't need to list memberships.
 
 ## Caching and quotas
 
