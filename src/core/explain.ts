@@ -443,11 +443,11 @@ function headline(r: Report, tz: string): string[] {
   const c = r.compensation;
   if (c) {
     const scheme = c.schemes.find((s) => s.applies)?.scheme;
-    let line = c.verdict.split('. Under')[0]!;
+    let line = c.verdict.split('. Under')[0]! + '.';
     if (scheme && d?.departureFor3h && d.method === 'monte-carlo' && (c.pArrival3h ?? 1) < 0.5) {
-      line += ` ${scheme} compensation is unlikely unless departure slips past about ${formatLocal(d.departureFor3h, tz)}`;
+      line += ` ${scheme} compensation is unlikely unless departure slips past about ${formatLocal(d.departureFor3h, tz)}.`;
     }
-    lines.push(line + '.');
+    lines.push(line);
   }
   return lines;
 }

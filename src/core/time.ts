@@ -55,5 +55,5 @@ export function localToUtc(date: string, hhmm: string, timeZone: string): string
 export function formatDuration(minutes: number): string {
   const sign = minutes < 0 ? '-' : '';
   const m = Math.abs(Math.round(minutes));
-  return `${sign}${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`;
+  return m >= 60 ? `${sign}${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m` : `${sign}${m}m`;
 }
