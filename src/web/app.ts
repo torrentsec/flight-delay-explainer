@@ -88,6 +88,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * ------------------------------------------------------------------------- */
 const icon = {
   arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  back: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.7 4.3 7 10l5.7 5.7 1.4-1.4L9.8 10l4.3-4.3z"/></svg>',
   chevron: '<svg class="go" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.3 4.3 13 10l-5.7 5.7-1.4-1.4L10.2 10 5.9 5.7z"/></svg>',
   why: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -199,7 +200,9 @@ function notices(r: Report): string {
   return `<div class="notice" role="note">${icon.info}<div>${r.warnings.map((w) => `<p>${esc(w)}</p>`).join('')}</div></div>`;
 }
 
-interface Answer { href: string; q: string; a: string; d: string; tone: string; icon: string }
+type View = 'why' | 'when' | 'money';
+const VIEWS: View[] = ['why', 'when', 'money'];
+interface Answer { view: View; q: string; a: string; d: string; tone: string; icon: string }
 
 function whyAnswer(r: Report): Answer | undefined {
   const c = r.cause;
@@ -220,19 +223,19 @@ function whyAnswer(r: Report): Answer | undefined {
       : c.kind === 'none'
         ? 'The flight is close to schedule.'
         : `${cap(conf)} confidence.`;
-  return { href: '#why', q: 'Why is it late?', a, d, tone, icon: icon.why };
+  return { view: 'why', q: 'Why is it late?', a, d, tone, icon: icon.why };
 }
 
 function whenAnswer(r: Report, f: Flight): Answer | undefined {
   const d = r.departure;
   const tz = f.originTz;
   if (!d) return undefined;
-  if (d.method === 'departed') return { href: '#when', q: 'Has it left?', a: `Left at ${hm(d.departure?.p50, tz)}`, d: 'It has pushed back from the gate.', tone: 'tone-good', icon: icon.clock };
-  if (d.method === 'insufficient') return { href: '#when', q: 'When will it leave?', a: "Can't tell yet", d: 'Not enough recent history to estimate.', tone: 'tone-neutral', icon: icon.clock };
+  if (d.method === 'departed') return { view: 'when', q: 'Has it left?', a: `Left at ${hm(d.departure?.p50, tz)}`, d: 'It has pushed back from the gate.', tone: 'tone-good', icon: icon.clock };
+  if (d.method === 'insufficient') return { view: 'when', q: 'When will it leave?', a: "Can't tell yet", d: 'Not enough recent history to estimate.', tone: 'tone-neutral', icon: icon.clock };
   if (f.newOut && d.pDepartByNewTime !== undefined) {
     const p = d.pDepartByNewTime;
     return {
-      href: '#when',
+      view: 'when',
       q: `Will ${hm(f.newOut, tz)} hold?`,
       a: likelihood(p),
       d: `${cap(inHundred(p))} chance. Expect about ${hm(d.departure?.p50, tz)}.`,
@@ -240,21 +243,21 @@ function whenAnswer(r: Report, f: Flight): Answer | undefined {
       icon: icon.clock,
     };
   }
-  return { href: '#when', q: 'When will it leave?', a: `About ${hm(d.departure?.p50, tz)}`, d: `Probably between ${hm(d.departure?.p10, tz)} and ${hm(d.departure?.p90, tz)}.`, tone: 'tone-neutral', icon: icon.clock };
+  return { view: 'when', q: 'When will it leave?', a: `About ${hm(d.departure?.p50, tz)}`, d: `Probably between ${hm(d.departure?.p10, tz)} and ${hm(d.departure?.p90, tz)}.`, tone: 'tone-neutral', icon: icon.clock };
 }
 
 function moneyAnswer(r: Report): Answer | undefined {
   const c = r.compensation;
   if (!c) return undefined;
   const applicable = c.schemes.filter((s) => s.applies);
-  if (!applicable.length) return { href: '#money', q: 'Am I owed compensation?', a: 'Not covered', d: "UK261 and EU261 don't apply to this flight.", tone: 'tone-neutral', icon: icon.money };
+  if (!applicable.length) return { view: 'money', q: 'Am I owed compensation?', a: 'Not covered', d: "UK261 and EU261 don't apply to this flight.", tone: 'tone-neutral', icon: icon.money };
   const p = c.pArrival3h;
-  if (p === undefined) return { href: '#money', q: 'Am I owed compensation?', a: 'Too early to say', d: "We can't estimate the arrival delay yet.", tone: 'tone-neutral', icon: icon.money };
+  if (p === undefined) return { view: 'money', q: 'Am I owed compensation?', a: 'Too early to say', d: "We can't estimate the arrival delay yet.", tone: 'tone-neutral', icon: icon.money };
   const top = Math.max(...applicable.map((s) => s.amount ?? 0));
   const cur = applicable[0]!.currency === 'GBP' ? '£' : '€';
   const a = p < 0.1 ? 'Probably not' : p < 0.4 ? 'Unlikely' : p < 0.7 ? 'Possibly' : 'Probably';
   return {
-    href: '#money',
+    view: 'money',
     q: 'Am I owed compensation?',
     a,
     d: `${cap(inHundred(p))} chance of arriving 3+ hours late${top ? `, worth up to ${cur}${top}` : ''}.`,
@@ -263,12 +266,15 @@ function moneyAnswer(r: Report): Answer | undefined {
   };
 }
 
-function answers(r: Report, f: Flight): string {
-  const list = [whyAnswer(r), whenAnswer(r, f), moneyAnswer(r)].filter((x): x is Answer => !!x);
+function answerList(r: Report, f: Flight): Answer[] {
+  return [whyAnswer(r), whenAnswer(r, f), moneyAnswer(r)].filter((x): x is Answer => !!x);
+}
+
+function answers(list: Answer[], q: Query): string {
   if (!list.length) return '';
-  return `<nav class="answers" aria-label="Answers at a glance"><ul class="answers-list">${list
+  return `<nav class="answers" aria-label="Answers. Choose one for the detail"><ul class="answers-list">${list
     .map(
-      (x) => `<li><a class="answer ${x.tone}" href="${x.href}">
+      (x) => `<li><a class="answer ${x.tone}" href="${hashFor(q, x.view)}" data-view="${x.view}">
         <span class="icon">${x.icon}</span>
         <span class="q">${esc(x.q)}</span>
         <span class="a">${esc(x.a)}</span>
@@ -326,15 +332,15 @@ function whenSection(r: Report, f: Flight): string {
     }
   }
   if (d.arrival) {
-    body += `<h3>Arrival in ${esc(f.destination)}</h3>
+    body += `<h2 class="sub">Arrival in ${esc(f.destination)}</h2>
       <dl class="facts">
         <dt>Most likely</dt><dd>${time(d.arrival.p50, f.destinationTz)}${dayShift(d.arrival.p50, f.scheduledOut, f.destinationTz)} <span class="muted">${esc(zoneName(d.arrival.p50, f.destinationTz))}</span></dd>
         <dt>8 in 10 chance</dt><dd>${time(d.arrival.p10, f.destinationTz)}–${time(d.arrival.p90, f.destinationTz)}</dd>
         ${d.arrivalDelayMin ? `<dt>Arrival delay</dt><dd>${dur(d.arrivalDelayMin.p50)} <span class="muted">(${dur(d.arrivalDelayMin.p10)}–${dur(d.arrivalDelayMin.p90)})</span></dd>` : ''}
       </dl>`;
   }
-  return `<section class="panel section" id="when" aria-labelledby="when-title">
-    <div class="section-head"><h2 id="when-title">When will it leave?</h2></div>${body}
+  return `<section class="panel section detail" id="when" aria-labelledby="when-title" hidden>
+    <div class="section-head"><h1 id="when-title" tabindex="-1">When will it leave?</h1></div>${body}
   </section>`;
 }
 
@@ -382,13 +388,13 @@ function whySection(r: Report): string {
     if (c.origin?.weather?.length) body += `<p class="muted">Weather reported: ${esc(c.origin.weather.join(', '))}.</p>`;
   }
   if (r.timeline.length) {
-    body += `<h3>Your plane's day</h3><p class="small muted">Times are local to each airport.</p><ol class="legs">${r.timeline
+    body += `<h2 class="sub">Your plane's day</h2><p class="small muted">Times are local to each airport.</p><ol class="legs">${r.timeline
       .map((row, i) => legItem(row, r.timeline[i - 1]))
       .join('')}</ol>`;
   }
   body += `<p class="small muted">This is worked out from public data. Airlines rarely publish the real reason.</p>`;
-  return `<section class="panel section" id="why" aria-labelledby="why-title">
-    <div class="section-head"><h2 id="why-title">Why it's late</h2>${meter}</div>${body}
+  return `<section class="panel section detail" id="why" aria-labelledby="why-title" hidden>
+    <div class="section-head"><h1 id="why-title" tabindex="-1">Why it's late</h1>${meter}</div>${body}
   </section>`;
 }
 
@@ -438,7 +444,7 @@ function moneySection(r: Report, f: Flight): string {
     )
     .join('')}</ul>`;
   if (applicable.length) {
-    body += `<h3>Meals and drinks</h3>
+    body += `<h2 class="sub">Meals and drinks</h2>
       <div class="callout ${c.care.likely ? 'tone-good' : ''}">${icon.food}<div>
         <p>From <strong>${time(c.care.dueFrom, tz)}</strong> the airline must give you meals and drinks${c.care.likely ? ', and that looks likely' : ''}.</p>
         <p class="small muted">${esc(c.care.text)}</p>
@@ -447,8 +453,8 @@ function moneySection(r: Report, f: Flight): string {
   }
   body += `<details class="disclosure" style="margin-block:var(--s4) 0"><summary>Extraordinary circumstances</summary><p>${esc(c.extraordinary)}</p></details>
     <p class="small muted">${esc(c.disclaimer)}</p>`;
-  return `<section class="panel section" id="money" aria-labelledby="money-title">
-    <div class="section-head"><h2 id="money-title">Compensation</h2></div>${body}
+  return `<section class="panel section detail" id="money" aria-labelledby="money-title" hidden>
+    <div class="section-head"><h1 id="money-title" tabindex="-1">Compensation</h1></div>${body}
   </section>`;
 }
 
@@ -459,8 +465,8 @@ function methodSection(r: Report): string {
     parts.push(`<p>We simulated the rest of the plane's day ${d.draws.toLocaleString('en-GB')} times, using ${d.history.turnarounds} recent turnarounds, ${d.history.inboundTrips} recent inbound trips and ${d.history.blocks} recent flight times on this route.</p>`);
   }
   if (d?.notes.length) parts.push(`<ul>${d.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`);
-  if (r.gaps.length) parts.push(`<h3>What we couldn't check</h3><ul>${r.gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>`);
-  parts.push(`<h3>Sources</h3>${
+  if (r.gaps.length) parts.push(`<h2 class="sub">What we couldn't check</h2><ul>${r.gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>`);
+  parts.push(`<h2 class="sub">Sources</h2>${
     r.sources.length
       ? `<ul class="source-list">${r.sources
           .map(
@@ -472,22 +478,64 @@ function methodSection(r: Report): string {
       : '<p class="muted">Recorded example data.</p>'
   }`);
   parts.push(`<p class="small muted" style="margin-block-start:var(--s4)">Worked out ${esc(new Date(r.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}.</p>`);
-  return `<section class="panel section">
+  return `<section class="panel section summary-only">
     <details class="disclosure method" style="margin:0"><summary>How we worked this out</summary>${parts.join('')}</details>
   </section>`;
 }
 
-function render(r: Report): string {
+/**
+ * The result has two levels. The summary shows the flight and one tile per question. Each tile opens
+ * that question's section on its own (the deep dive), so no detail appears twice on screen.
+ */
+function render(r: Report, q: Query): string {
   const f = r.flight!;
-  return `<article class="reveal" aria-labelledby="result-title">
-    ${hero(r, f)}
-    ${answers(r, f)}
+  const list = answerList(r, f);
+  const pager = (view: View) => {
+    const others = list.filter((x) => x.view !== view);
+    return `<nav class="detail-nav" aria-label="More answers" data-for="${view}" hidden>
+      <a class="detail-back" href="${hashFor(q)}">${icon.back}<span>All answers</span></a>
+      ${others.length ? `<ul class="detail-others">${others.map((x) => `<li><a href="${hashFor(q, x.view)}" data-view="${x.view}"><span class="q">${esc(x.q)}</span> <span class="a ${x.tone}">${esc(x.a)}</span></a></li>`).join('')}</ul>` : ''}
+    </nav>`;
+  };
+  return `<article class="result reveal" aria-labelledby="result-title">
+    <div class="summary-only">${hero(r, f)}</div>
+    <a class="detail-back detail-top" href="${hashFor(q)}" hidden>${icon.back}<span>All answers</span></a>
+    <div class="summary-only">${answers(list, q)}</div>
     ${notices(r)}
-    ${whenSection(r, f)}
-    ${whySection(r)}
-    ${moneySection(r, f)}
+    ${whySection(r)}${whenSection(r, f)}${moneySection(r, f)}
+    ${VIEWS.map(pager).join('')}
     ${methodSection(r)}
   </article>`;
+}
+
+/** Shows the summary (no view) or one question's section. */
+function applyView(view: View | undefined) {
+  const article = results.querySelector<HTMLElement>('article.result');
+  if (!article) return;
+  const target = view && article.querySelector<HTMLElement>(`#${view}`) ? view : undefined;
+  if (target) article.dataset.view = target;
+  else delete article.dataset.view;
+  article.querySelectorAll<HTMLElement>('.summary-only').forEach((el) => (el.hidden = !!target));
+  article.querySelectorAll<HTMLElement>('.detail-top').forEach((el) => (el.hidden = !target));
+  article.querySelectorAll<HTMLElement>('.detail').forEach((el) => (el.hidden = el.id !== target));
+  article.querySelectorAll<HTMLElement>('.detail-nav').forEach((el) => (el.hidden = el.dataset.for !== target));
+}
+
+/** Moves focus to the right place after switching views. */
+function focusView(view: View | undefined, from: View | undefined) {
+  if (view) {
+    window.scrollTo({ top: 0 });
+    const h = results.querySelector<HTMLElement>(`#${view}-title`);
+    h?.focus({ preventScroll: true });
+    announce(h?.textContent ?? '');
+  } else if (from) {
+    // Back on the summary: return to the tile the reader came from.
+    const tile = results.querySelector<HTMLElement>(`.answer[data-view="${from}"]`);
+    tile?.focus({ preventScroll: true });
+    tile?.scrollIntoView({ block: 'nearest' });
+  } else {
+    results.querySelector<HTMLElement>('#result-title')?.focus({ preventScroll: true });
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -567,16 +615,37 @@ function chosenDate(): string {
 /* ---------------------------------------------------------------------------
  * Loading a result
  * ------------------------------------------------------------------------- */
-interface Query { flight: string; date: string; newTime?: string; demo: boolean }
+interface Query { flight: string; date: string; newTime?: string; demo: boolean; view?: View }
+
+function hashFor(q: Query, view?: View): string {
+  const p = new URLSearchParams();
+  if (q.newTime) p.set('new', q.newTime);
+  if (q.demo) p.set('demo', '1');
+  if (view) p.set('view', view);
+  const s = p.toString().replace('%3A', ':');
+  return `#${q.flight}/${q.date}${s ? `?${s}` : ''}`;
+}
+
+/** Identifies a lookup, ignoring which view of it is showing. */
+const lookupKey = (q: Query) => [q.flight, q.date, q.newTime ?? '', q.demo].join('|');
 
 function parseHash(): Query | undefined {
   const m = location.hash.match(/^#([A-Za-z0-9]+)\/(\d{4}-\d{2}-\d{2})(?:\?(.*))?$/);
   if (!m) return undefined;
   const q = new URLSearchParams(m[3] ?? '');
-  return { flight: m[1]!.toUpperCase(), date: m[2]!, newTime: q.get('new') ?? undefined, demo: q.get('demo') === '1' };
+  const view = q.get('view') as View | null;
+  return {
+    flight: m[1]!.toUpperCase(),
+    date: m[2]!,
+    newTime: q.get('new') ?? undefined,
+    demo: q.get('demo') === '1',
+    view: view && VIEWS.includes(view) ? view : undefined,
+  };
 }
 
 let inflight: AbortController | undefined;
+/** The lookup whose result is on screen, so switching views doesn't fetch it again. */
+let shownKey: string | undefined;
 
 async function load() {
   const q = parseHash();
@@ -584,6 +653,17 @@ async function load() {
     transition(() => setView('search'));
     return;
   }
+  const current = results.querySelector<HTMLElement>('article.result');
+  if (shownKey === lookupKey(q) && current) {
+    const from = current.dataset.view as View | undefined;
+    await transition(() => {
+      setView('result');
+      applyView(q.view);
+    });
+    focusView(q.view, from);
+    return;
+  }
+  shownKey = undefined;
   flightInput.value = q.flight;
   selectDate(q.date);
   newTimeInput.value = q.newTime ?? '';
@@ -628,7 +708,8 @@ async function load() {
       });
       message = `Couldn't find ${q.flight}.`;
     } else {
-      html = render(body);
+      html = render(body, q);
+      shownKey = lookupKey(q);
       message = `Results for ${q.flight}. ${body.headline[0] ?? ''}`;
     }
   } catch (err) {
@@ -642,9 +723,11 @@ async function load() {
   await transition(() => {
     results.innerHTML = html;
     results.removeAttribute('aria-busy');
+    applyView(q.view);
   });
-  // Move focus to the result's heading so screen reader and keyboard users start at the answer.
-  results.querySelector<HTMLElement>('#result-title')?.focus({ preventScroll: true });
+  // Move focus to the result's heading (or the section a shared link points to) so screen reader
+  // and keyboard users start at the answer.
+  focusView(q.view, undefined);
   announce(message);
 }
 
@@ -678,7 +761,7 @@ form.addEventListener('submit', (e) => {
   }
   const flight = flightInput.value.toUpperCase().replace(/\s+/g, '');
   const date = chosenDate();
-  const hash = `#${flight}/${date}${newTimeInput.value ? `?new=${newTimeInput.value}` : ''}`;
+  const hash = hashFor({ flight, date, newTime: newTimeInput.value || undefined, demo: false });
   if (location.hash === hash) void load();
   else location.hash = hash;
 });
